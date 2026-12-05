@@ -1,7 +1,11 @@
 # Terep-2-web
 
+[![Játék indítása / Play now](https://img.shields.io/badge/JÁTÉK_INDÍTÁSA_%2F_PLAY_NOW-238636?style=for-the-badge&logo=html5&logoColor=white)](https://danieltothujs.github.io/Terep-2-web/Deformers.html)
+
 ![Terep 2 Screenshot](Screenshot.png)
 
+[🇭🇺 Magyar](#magyar) | [🇬🇧 English](#english)
+---
 ## Magyar
 
 A [Terep 2](https://hu.wikipedia.org/wiki/Terep_2) nem hivatalos webes portja, melynek célja pusztán az, hogy ez a klasszikus játék modern eszközökön, akár nagy felbontásban is bárki számára elérhető legyen.
