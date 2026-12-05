@@ -292,6 +292,7 @@ function restart(game) {
   game.split = game.paused = false;
   game.textures = true;
   game.tick = game.impacts = 0;
+  game.crashEvents = new Map();
   game.effects.length = game.particles.length = 0;
   game.cars.forEach((_,i) => resetCar(game,i,false));
 }
@@ -499,8 +500,13 @@ function simulateCar(game, car) {
       const grip = 20/friction[game.material[mapCell(x,y)]>>4];
       const n = unit([ground(game,x-step,y)-ground(game,x+step,y),
         ground(game,x,y-step)-ground(game,x,y+step),2*step],[0,0,1]);
-      const impact = dot(velocity,n);
-      if (impact<0) velocity = sub(velocity,mul(n,impact*1.17));
+        const impact = dot(velocity,n);
+
+        if (impact < -(i < 4 ? 1.8 : 1.2)) {
+            queueCrashSound(game, -impact, true, car.model.number);
+        }
+
+        if (impact<0) velocity = sub(velocity,mul(n,impact*1.17));
       velocity[2] += clamp(penetration*0.18,0,1.4);
       if (i<4) {
         let heading = i<2 ? steer : planar;
@@ -625,6 +631,10 @@ function collideCars(game) {
         displace(a,boxes[i],mul(normal,-correction*weight),mul(impulse,-1));
         displace(b,boxes[j],mul(normal,correction*(1-weight)),impulse);
         if (pass===0 && approach>2.8) game.impacts++;
+        // Ignore resting contacts; retain the strongest impact for each pair.
+        if (approach > 0.45) {
+          queueCrashSound(game, approach, false, i + ':' + j);
+        }
         moved ||= correction>0.0001;
       }
     }
@@ -1307,6 +1317,71 @@ function readMap(image) {
 }
 
 const audio={context:null,bus:null,voices:[],impact:0};
+
+
+
+// Separate collision channels; collect the strongest contact before playback.
+const crashCooldowns = new Map();
+const CRASH_VOLUME = 2.0;
+function queueCrashSound(game, strength, groundHit, id) {
+  if (!Number.isFinite(strength) || strength <= 0) return;
+  const key = (groundHit ? 'ground:' : 'car:') + id;
+  const previous = game.crashEvents.get(key);
+  if (!previous || strength > previous.strength) {
+    game.crashEvents.set(key, {strength, groundHit});
+  }
+}
+function flushCrashSounds(game, audible) {
+  const ctx = audio.context;
+  for (const [key, event] of game.crashEvents) {
+    if (!audible || !ctx || ctx.state !== 'running') continue;
+    const now = ctx.currentTime;
+    const last = crashCooldowns.get(key);
+    const interval = event.groundHit ? 0.19 : 0.13;
+    if (last && now-last.time < interval && event.strength < last.strength*1.8) continue;
+    playCrashSound(game, event.strength, event.groundHit);
+    crashCooldowns.set(key, {time:now, strength:event.strength});
+  }
+  game.crashEvents.clear();
+}
+function playCrashSound(game, strength, groundHit = false) {
+  const ctx = audio.context;
+  if (!ctx || !audio.bus || ctx.state !== 'running' || game.muted || game.paused) return;
+  const power = clamp(1-Math.exp(-strength/8), 0.04, 1);
+  const volume = (0.25 + 0.75*Math.pow(power,0.65))*CRASH_VOLUME;
+  const duration = 0.23 + 0.48*power;
+  const rate = ctx.sampleRate;
+  const buffer = ctx.createBuffer(1, Math.ceil(rate*duration), rate);
+  const data = buffer.getChannelData(0);
+  const base = (groundHit ? 115 : 135) - 65*power;
+  let phase=0, subPhase=0, bodyPhase=0, metalPhase=0, metal2Phase=0;
+  for (let i=0; i<data.length; i++) {
+    const t=i/rate;
+    const attack=Math.min(1,t/0.0025);
+    const tail=Math.min(1,(duration-t)/0.025);
+    const f=base*(0.66+0.34*Math.exp(-t/0.055));
+    phase+=2*Math.PI*f/rate;
+    subPhase+=2*Math.PI*(68-23*power)/rate;
+    bodyPhase+=2*Math.PI*f*1.93/rate;
+    metalPhase+=2*Math.PI*(groundHit ? 235 : 330)*(1-0.45*power)/rate;
+    metal2Phase+=2*Math.PI* (groundHit ? 310 : 477)*(1-0.45*power)/rate;
+    const thump=(1.35*Math.sin(phase)+0.48*Math.sin(bodyPhase))*Math.exp(-t/(0.045+0.065*power));
+    const bass=0.85*Math.sin(subPhase)*Math.exp(-t/(0.075+0.10*power));
+    const metal=(groundHit ? 0.17 : 0.48)*(Math.sin(metalPhase)+0.55*Math.sin(metal2Phase))*Math.exp(-t/0.025);
+    data[i]=Math.tanh((thump+bass+metal)*1.5)*attack*tail*volume;
+  }
+  const source=ctx.createBufferSource();
+  source.buffer=buffer;
+
+  // Talajbecsapódás és autóütközés hangmagassága
+  source.playbackRate.value = groundHit ? 1.0 : 1.4;
+
+  source.connect(audio.bus);
+  source.connect(audio.bus);
+  source.onended=()=>source.disconnect();
+  source.start();
+}
+
 // Use the original DOS sine table and the Linux port's two-operator feedback patch.
 function makeEngineWave(ctx) {
   const size=256, samples=new Float32Array(size);
@@ -1373,7 +1448,10 @@ function engineFrequency(car,load) {
   return Math.min(425,52+fNumberRise*oplHzPerStep+32*load);
 }
 function updateAudio() {
-  if (!audio.context || audio.context.state!=='running') return;
+
+  if (!audio.context || audio.context.state !== 'running') {
+    return;
+  }
   const ctx=audio.context, now=ctx.currentTime;
   const audible=!(game.muted || game.paused || lost || document.hidden);
   audio.bus.gain.setTargetAtTime(audible ? 0.92 : 0,now,0.025);
@@ -1384,18 +1462,7 @@ function updateAudio() {
     voice.oscillator.frequency.setTargetAtTime(engineFrequency(car,load),now,0.032);
     voice.gain.gain.setTargetAtTime(i===0 || game.split ? volume : 0,now,0.04);
   });
-  if (audible && game.impacts>audio.impact) {
-    const crash=ctx.createOscillator(), gain=ctx.createGain();
-    crash.type='triangle';
-    crash.frequency.setValueAtTime(170,now);
-    crash.frequency.exponentialRampToValueAtTime(45,now+0.19);
-    gain.gain.setValueAtTime(0.13,now);
-    gain.gain.exponentialRampToValueAtTime(0.001,now+0.21);
-    crash.connect(gain).connect(audio.bus);
-    crash.start();
-    crash.stop(now+0.22);
-    crash.onended=()=>{crash.disconnect();gain.disconnect();};
-  }
+  flushCrashSounds(game, audible);
   audio.impact=game.impacts;
 }
 function readGamepads() {
@@ -1650,7 +1717,10 @@ function loop(now) {
   const elapsed=last ? now-last : 0;
   last=now;
   adaptQuality(elapsed,now);
-  if (!game.paused) {
+ if (!game.paused &&
+    (game.tick > 0 ||
+     game.muted ||
+     audio.context?.state === 'running')) {
     if (!pane) readGamepads();
     else game.pads.fill(null);
     simTime+=Math.min(elapsed,66);
@@ -1715,7 +1785,6 @@ async function start() {
   }
 }
 start();
-
 </script>
 </body>
 </html>
