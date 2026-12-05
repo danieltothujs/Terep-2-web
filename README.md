@@ -1,5 +1,7 @@
 # Terep-2-web
 
+![Terep 2 Screenshot](Screenshot.png)
+
 ## Magyar
 
 A [Terep 2](https://hu.wikipedia.org/wiki/Terep_2) nem hivatalos webes portja, melynek célja pusztán az, hogy ez a klasszikus játék modern eszközökön, akár nagy felbontásban is bárki számára elérhető legyen.
