@@ -320,6 +320,8 @@ const EMPTY_KEYS = Object.freeze({forward:false,reverse:false,left:false,right:f
 const CONTACT_DRAG=GAME_DATA.dos.contactDrag;
 const CONTACT_DIVISOR=GAME_DATA.dos.contactDivisor;
 const CONTACT_CAP=GAME_DATA.dos.contactCap;
+const DOS_IMPACT_SPEED=-0x60000;
+const CAR_IMPACT_SPEED=0.5; // World units per simulation tick.
 
 class Simulation {
   constructor(terrainFactory, map = 'map') {
@@ -334,6 +336,7 @@ class Simulation {
     this.terrain = this.terrainFactory(map);
     this.cars = GAME_DATA.cars.map((model, i) => createCar(model, this.terrain, 32768-i*256, 31232));
     this.particleCount = 0;
+    this.impactLevel = 0;
     this.tangentX=this.tangentY=this.slopeCosX=this.slopeCosY=0;
     this.tickCount = 0;
   }
@@ -390,6 +393,8 @@ class Simulation {
     }
     const normal=(mulQ15(mulQ15(v[k+2],cx),cy)-mulQ15(v[k],sx)-mulQ15(v[k+1],sy))|0;
     if(normal>=0)return;
+    // DOS 0x4ab2 tests the normal velocity before applying the rebound.
+    if(normal<=DOS_IMPACT_SPEED) this.impactLevel=1;
     const rebound=normal+(normal>>2);
     const bx=mulHigh(rebound,sx),by=mulHigh(rebound,sy),bz=-mulHigh(mulQ15(rebound,cx),cy);
     v[k]+=bx;v[k+1]+=by;v[k+2]+=bz;
@@ -526,6 +531,12 @@ class Simulation {
     }
   }
 
+  recordCarImpact(closingSpeed) {
+    if(closingSpeed<CAR_IMPACT_SPEED) return;
+    const level=clamp(0.35+0.65*(closingSpeed-CAR_IMPACT_SPEED)/6,0.35,1);
+    this.impactLevel=Math.max(this.impactLevel,level);
+  }
+
   carContact(carA,carB,sweep) {
     const a=carA.bounds,b=carB.bounds;
     const dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z;
@@ -575,6 +586,7 @@ class Simulation {
       penetration=-(mx*nx+my*ny+mz*nz)*(1-enter);
     } else if(!overlapping) return false;
     const closing=(b.vx-a.vx)*nx+(b.vy-a.vy)*ny+(b.vz-a.vz)*nz;
+    this.recordCarImpact(-closing);
     const separation=Math.max(0,penetration+0.12)*0.5;
     const impulse=Math.max(0,-closing)*0.5*(1+0.12/Math.max(1,this.tuning.mass));
     this.displaceCar(carA,-nx*separation,-ny*separation,-nz*separation,-nx*impulse,-ny*impulse,-nz*impulse);
@@ -614,6 +626,13 @@ class Simulation {
       }
       if(depth>=0)continue;
       hits=true;
+      const nx=planes[face+3],ny=planes[face+4],nz=planes[face+5];
+      const length=Math.hypot(nx,ny,nz);
+      if(length) {
+        const {vx,vy,vz}=a.bounds;
+        const closing=(vx-b.velocity[i]/FP)*nx+(vy-b.velocity[i+1]/FP)*ny+(vz-b.velocity[i+2]/FP)*nz;
+        this.recordCarImpact(closing/length);
+      }
       let point=0,distance=32767;
       for(let j=0;j<p.length;j+=3) {
         const d=int16(Math.abs(p[j]>>16)+Math.abs(p[j+1]>>16)+Math.abs(p[j+2]>>16));
@@ -631,6 +650,7 @@ class Simulation {
   }
 
   step(input) {
+    this.impactLevel=0;
     for(let i=0;i<this.cars.length;i++) {
       const car=this.cars[i];
       this.moveCar(car,input[i]||EMPTY_KEYS);
@@ -1423,6 +1443,92 @@ class OplEngine {
   }
 }
 
+// DOS routine 0x5864 uses patch 0 at DS:0xecd9 on AdLib channel 8.
+// The last two bytes are the A8/B8 registers, including the key-on bit.
+const OPL_IMPACT_PATCH=[0x00,0x00,0xf7,0xa8,0x00,0x00,0x00,0xf3,0x6a,0x00,0x02,0x80,0x21];
+
+function impactEnvelope(decayRegister, sustainRegister) {
+  // Both operators have instant attack and enter release at the sustain level.
+  const sustain=(sustainRegister>>4)*16;
+  const decayPeriod=2**(13-(decayRegister&15));
+  const releasePeriod=2**(13-(sustainRegister&15));
+  const decaySamples=sustain*decayPeriod;
+  const silent=504;
+  return {
+    length:decaySamples+(silent-sustain)*releasePeriod,
+    levelAt(sample) {
+      const attenuation=sample<decaySamples ? Math.floor(sample/decayPeriod)
+        : sustain+Math.floor((sample-decaySamples)/releasePeriod);
+      return attenuation<silent ? 2**(-attenuation/32) : 0;
+    },
+  };
+}
+
+function renderImpactBuffer(ctx) {
+  const patch=OPL_IMPACT_PATCH;
+  const voice=new OplVoice(patch);
+  voice.setRegisters(patch[11]|((patch[12]&31)<<8),patch[6]&63);
+  const mod=impactEnvelope(patch[2],patch[3]);
+  const carrier=impactEnvelope(patch[7],patch[8]);
+  const buffer=ctx.createBuffer(1,carrier.length,OPL_SAMPLE_RATE);
+  const samples=buffer.getChannelData(0);
+  const modLevel=voice.modLevel,carrierLevel=voice.level;
+  const dcResponse=1-Math.exp(-2*Math.PI*24/OPL_SAMPLE_RATE);
+  let dc=0;
+  for(let i=0;i<samples.length;i++) {
+    voice.modLevel=modLevel*mod.levelAt(i);
+    voice.level=carrierLevel*carrier.levelAt(i);
+    const sample=voice.sample();
+    dc+=(sample-dc)*dcResponse;
+    samples[i]=sample-dc;
+  }
+  return buffer;
+}
+
+class ImpactSound {
+  constructor(ctx, output) {
+    this.ctx=ctx;
+    this.output=output;
+    this.buffer=null;
+    this.active=null;
+  }
+
+  play(level) {
+    const now=this.ctx.currentTime;
+    // A soft body can report several contacts for the same hit.
+    if(this.active && now-this.active.started<0.075 && level<=this.active.level) return;
+    const previousEnd=this.stop();
+    this.buffer ??= renderImpactBuffer(this.ctx);
+    const start=Math.max(previousEnd??now,this.ctx.currentTime);
+    const source=this.ctx.createBufferSource();
+    const volume=this.ctx.createGain();
+    source.buffer=this.buffer;
+    const gain=level*0.68;
+    volume.gain.setValueAtTime(gain,this.ctx.currentTime);
+    source.connect(volume).connect(this.output);
+    const hit={source,volume,started:start,level,gain};
+    this.active=hit;
+    source.onended=()=>{
+      if(this.active===hit) this.active=null;
+      source.disconnect();
+      volume.disconnect();
+    };
+    source.start(start);
+  }
+
+  stop() {
+    if(!this.active) return;
+    const {source,volume,gain}=this.active;
+    this.active=null;
+    const now=this.ctx.currentTime;
+    const end=now+0.005;
+    volume.gain.setValueAtTime(gain,now);
+    volume.gain.linearRampToValueAtTime(0,end);
+    source.stop(end);
+    return end;
+  }
+}
+
 const $ = id => document.getElementById(id);
 const SAVE = 'deformers-web-v1';
 const DISPLAY_SETTINGS_VERSION = 2;
@@ -1587,12 +1693,16 @@ function syncControls() {
 function setSetting(key,value) {
   settings[key]=value;
   if(key==='map'&&sim) {
+    engine?.impact.stop();
     sim.restart(value);
     resetCamera();
   }
   if(key==='touch') input.clear();
   if(['car','camera','second','secondCamera','split'].includes(key)) resetCamera();
-  if(key==='audio'&&value) startSound();
+  if(key==='audio') {
+    if(value) startSound();
+    else engine?.impact.stop();
+  }
   if(['mode','aspect','quality','dpr'].includes(key)) resizePending=true;
   syncControls();
   persist();
@@ -1605,6 +1715,7 @@ function resetCamera() {
 function togglePause() {
   if(!sim) return;
   paused=!paused;
+  if(paused) engine?.impact.stop();
   input.clear();
   displayState(paused?'Paused':'');
   if(!paused&&settings.audio) startSound();
@@ -1613,6 +1724,7 @@ function togglePause() {
 
 function restart() {
   if(!sim) return;
+  engine?.impact.stop();
   sim.restart();
   paused=false;
   accumulator=0;
@@ -1749,7 +1861,7 @@ function setupPanel() {
   addRow('game-settings','secondCamera','Second camera',cameraOptions);
   addNumber('game-settings','distance','Camera distance',256,4136,40);
   addNumber('game-settings','height','Camera height',30,1020,20);
-  addRow('game-settings','audio','AdLib engine audio');
+  addRow('game-settings','audio','AdLib audio');
   const fullscreen=document.createElement('button');
   fullscreen.type='button'; fullscreen.textContent='Fullscreen';
   fullscreen.disabled=!document.fullscreenEnabled;
@@ -1862,7 +1974,10 @@ function setupInput() {
   window.addEventListener('blur',()=>input.clear());
   document.addEventListener('visibilitychange',()=>{
     input.clear();last=0;accumulator=0;
-    if(document.hidden&&engine) engine.volume.gain.setTargetAtTime(0,engine.ctx.currentTime,.02);
+    if(document.hidden&&engine) {
+      engine.impact.stop();
+      engine.volume.gain.setTargetAtTime(0,engine.ctx.currentTime,.02);
+    }
   });
   window.addEventListener('resize',()=>{resizePending=true;syncControls();});
 }
@@ -1883,7 +1998,7 @@ function startSound() {
     volume.gain.value=0;
     source.onaudioprocess=event=>mixer.fill(event.outputBuffer.getChannelData(0));
     source.connect(volume).connect(ctx.destination);
-    engine={ctx,source,volume,mixer};
+    engine={ctx,source,volume,mixer,impact:new ImpactSound(ctx,volume)};
     ctx.resume().catch(()=>{});
   } catch {}
 }
@@ -1931,7 +2046,13 @@ function animation(now) {
   last=now;
   if(!paused&&!document.hidden) {
     accumulator+=elapsed;
-    while(accumulator>=STEP) {sim.step(input.update(settings.car));accumulator-=STEP;}
+    let impactLevel=0;
+    while(accumulator>=STEP) {
+      sim.step(input.update(settings.car));
+      impactLevel=Math.max(impactLevel,sim.impactLevel);
+      accumulator-=STEP;
+    }
+    if(impactLevel&&settings.audio&&engine?.ctx.state==='running') engine.impact.play(impactLevel);
   }
   if(resizePending) {renderer.resize($('stage'),settings);resizePending=false;}
   if(settings.fpsLimit && previousDraw && now-previousDraw<1000/settings.fpsLimit-0.8)return;
@@ -1990,6 +2111,7 @@ async function start() {
   }
 }
 start();
+
 
 </script>
 </body>
