@@ -1,6 +1,6 @@
 # Terep-2-web
 
-[![Játék indítása / Play now](https://img.shields.io/badge/JÁTÉK_INDÍTÁSA_%2F_PLAY_NOW-238636?style=for-the-badge&logo=html5&logoColor=white)](https://danieltothujs.github.io/Terep-2-web/Deformers.html)
+[![Játék indítása / Play now](https://img.shields.io/badge/JÁTÉK_INDÍTÁSA_%2F_PLAY_NOW-238636?style=for-the-badge&logo=html5&logoColor=white)](https://danieltothujs.github.io/Terep-2-web/index.html)
 
 ![Terep 2 Screenshot](Screenshot.png)
 
