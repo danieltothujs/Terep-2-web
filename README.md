@@ -5,44 +5,39 @@
 ![Terep 2 Screenshot](Screenshot.png)
 
 [🇭🇺 Magyar](#magyar) | [🇬🇧 English](#english)
+
 ---
+
 ## Magyar
 
-A [Terep 2](https://hu.wikipedia.org/wiki/Terep_2) nem hivatalos webes portja, melynek célja pusztán az, hogy ez a klasszikus játék modern eszközökön, akár nagy felbontásban is bárki számára elérhető legyen.
+A klasszikus [Terep 2 (Deformers)](https://hu.wikipedia.org/wiki/Terep_2) nem hivatalos webes portja, szebb grafikával és több beállítási lehetőséggel. A cél az volt, hogy a játék minél többféle eszközön futtatható legyen, az asztali gépektől a telefonokig és a tabletekig.
 
-A projekt teljes egészében vibe codinggal készült, minden érdem az eredeti játék programozóját, Nagymáthé Dénest illeti.
+Az eredeti játék Nagymáthé Dénes alkotása. Minden jog, érdem és elismerés őt illeti. Az itt látható webes változat az eredeti játék alapján, vibe coding módszerrel készült.
 
-### Funkciók
+### A webes port újdonságai
 
-- Böngészőben futtatható, WebGL 2 alapú megjelenítés
-- Classic és Enhanced grafikai mód
-- Nagy felbontás és teljes képernyős mód
-- Helyi többjátékos mód, osztott képernyő
-- Billentyűzetes, kontrolleres és érintőképernyős irányítás
-- Állítható gravitáció és különböző kameranézetek
-- Offline futtatás
-- Moddolható játékállományok
+- **Enhanced** mód natív felbontással, nagyobb látótávolsággal és opcionális terepárnyalással. A **Classic** mód megőrzi a 320×200-as megjelenítést.
+- Böngészős futtatás asztali és mobil eszközökön, érintéses vezérléssel és offline lehetőséggel.
+- Szerkeszthető PNG textúrák.
 
 ### Futtatás
 
-Töltsd le a repository tartalmát, csomagold ki, majd nyisd meg a `Deformers.html` fájlt a böngésződben.
-
-Nincs szükség telepítésre, emulátorra vagy internetkapcsolatra.
+Indítsd el a játékot a fenti gombbal, vagy töltsd le a repót, csomagold ki, és nyisd meg a játék HTML-fájlját egy WebGL 2-t támogató böngészőben. A GitHub Pages belépési pontja a `terep2.html`. A letöltött, önálló HTML offline is fut, telepítés és emulátor nélkül.
 
 ### Irányítás
 
 | Billentyű | Funkció |
-|---|---|
-| WASD / Nyilak | Irányítás |
-| Space | Fék |
+| --- | --- |
+| WASD vagy nyilak | Irányítás |
+| Szóköz | Fék |
 | 1–5 | Kameranézetek |
 | E | Autóváltás |
 | R | Autó talpra állítása |
 | B | Osztott képernyő |
-| C | Classic / Enhanced mód |
-| X | Tereptextúra kapcsolása |
-| [ / ] | Gravitáció módosítása |
-| P / Esc | Szünet |
+| C | Váltás a Classic és az Enhanced mód között |
+| X | Tereptextúrák kapcsolása |
+| [ vagy ] | Gravitáció módosítása |
+| P vagy Esc | Szünet |
 | Shift + M | Némítás |
 | N | Teljes képernyő |
 | U | Súgó |
@@ -50,47 +45,40 @@ Nincs szükség telepítésre, emulátorra vagy internetkapcsolatra.
 
 ### Modding
 
-Az eredeti játék régi állományformátumai PNG-re lettek cserélve, így ismét lehetőség van a játék egyszerű moddolására, a terep, a magasságtérkép és a járműtextúrák szerkesztésére, akár egy hétköznapi képszerkesztővel is.
+A terep anyagtérképe, a magasságtérképek és a járműtextúrák PNG-ben szerkeszthetők. Az indexelt térképeknél tartsd meg a képméretet és a palettaindexeket, mert ezek anyagtípusokat vagy magasságértékeket kódolnak. Az önálló offline HTML a futtatáshoz szükséges PNG-k beágyazott példányait használja.
 
 ---
 
 ## English
 
-An unofficial web port of [Terep 2 (Deformers)](https://hu.wikipedia.org/wiki/Terep_2), with the simple goal of making this classic game accessible to everyone on modern devices, including support for high-resolution rendering.
+An unofficial web port of the classic [Terep 2 (Deformers)](https://hu.wikipedia.org/wiki/Terep_2), with improved graphics and more options. The goal was to make the game playable on as many devices as possible, from desktop computers to phones and tablets.
 
-The entire project was created through vibe coding, and all credit goes to the original game's programmer, Dénes Nagymáthé.
+The original game was created by Dénes Nagymáthé. All rights, credit, and recognition belong to him. This web-based version is an adaptation of the original game, created using vibe coding.
 
-### Features
+### What the web port adds
 
-- Browser-based rendering using WebGL 2
-- Classic and Enhanced graphics modes
-- High-resolution rendering and fullscreen mode
-- Local multiplayer and split-screen support
-- Keyboard, gamepad and touchscreen controls
-- Adjustable gravity and multiple camera views
-- Offline play
-- Moddable game assets
+- **Enhanced** mode with native resolution, longer draw distance, and optional terrain lighting. **Classic** mode preserves the 320×200 presentation.
+- Browser play on desktop and mobile, with touch controls and offline support.
+- Editable PNG assets.
 
 ### Getting started
 
-Download the repository, extract its contents and open `Deformers.html` in your browser.
-
-No installation, emulator or internet connection required.
+Use the play button above, or download the repository, extract it, and open the game's HTML file in a browser with WebGL 2 support. The GitHub Pages entry point is `terep2.html`. The downloaded standalone HTML runs offline without installation or an emulator.
 
 ### Controls
 
 | Key | Action |
-|---|---|
-| WASD / Arrow keys | Vehicle controls |
+| --- | --- |
+| WASD or arrow keys | Vehicle controls |
 | Space | Brake |
 | 1–5 | Camera views |
 | E | Switch vehicle |
 | R | Flip vehicle upright |
-| B | Split-screen mode |
-| C | Classic / Enhanced mode |
-| X | Toggle terrain texture |
-| [ / ] | Adjust gravity |
-| P / Esc | Pause |
+| B | Split screen |
+| C | Switch between Classic and Enhanced |
+| X | Toggle terrain textures |
+| [ or ] | Adjust gravity |
+| P or Esc | Pause |
 | Shift + M | Mute |
 | N | Fullscreen |
 | U | Help |
@@ -98,4 +86,4 @@ No installation, emulator or internet connection required.
 
 ### Modding
 
-The original game's legacy file formats have been replaced with PNG files, making the game easy to mod again. Terrain, heightmaps and vehicle textures can now be edited using any standard image editor.
+Edit the terrain material map, heightmaps, and vehicle textures as PNGs. Preserve image dimensions and palette indices in indexed maps, since these encode material types or heights. The standalone offline HTML uses embedded copies of its runtime PNGs.
