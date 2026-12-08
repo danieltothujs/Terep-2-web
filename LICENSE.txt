@@ -1,0 +1,16 @@
+# DEFORMERS – Atomic Vehicle Simulation System
+Copyright © 1996–1997 Nagymáthé Dénes
+
+## Copyright and Attribution Notice
+
+DEFORMERS is an original creation of Nagymáthé Dénes. All rights to the original game, as well as all credit, merit and recognition for its creation, belong to him.
+
+This web-based version is an unofficial port of the original game, created using AI-assisted development (vibe coding) as a tribute to the original work and its creator.
+
+The creator of this web port claims no ownership of the original game and seeks no personal credit, attribution, recognition or compensation.
+
+To the extent permitted by applicable law, the creator of this web port waives any copyright and related rights they may hold in their own contributions and imposes no additional restrictions on their use, modification or redistribution.
+
+This notice does not grant any rights or permissions on behalf of the original author, nor does it alter or supersede any existing rights in the original work.
+
+All credit goes to Nagymáthé Dénes, the original creator of DEFORMERS.
