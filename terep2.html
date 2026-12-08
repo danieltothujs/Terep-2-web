@@ -685,18 +685,27 @@ uniform vec3 uEye, uRight, uUp, uForward;
 uniform vec4 uProjection;
 uniform ivec2 uStart;
 uniform int uColumns;
+uniform bool uClassic;
 out vec2 vUV;
 out vec2 vAffine;
 out vec3 vWorld;
 out float vDepth;
 flat out ivec2 vCell;
 flat out int vLower;
+flat out int vCellDepth;
 const ivec2 corners[6] = ivec2[6](ivec2(0,0),ivec2(1,0),ivec2(0,1),ivec2(1,1),ivec2(0,1),ivec2(1,0));
+float heightAt(ivec2 point) {
+  return round(texelFetch(uHeight, point, 0).r * 255.0) * 16.0;
+}
+int dosDepth(ivec2 point) {
+  vec3 d = vec3(vec2(point) * 256.0, heightAt(point)) - uEye;
+  return -int(dot(floor(-d * uForward), vec3(1.0)));
+}
 void main() {
   ivec2 cell = uStart + ivec2(gl_InstanceID % uColumns, gl_InstanceID / uColumns);
   ivec2 corner = corners[gl_VertexID];
   ivec2 point = cell + corner;
-  float height = texelFetch(uHeight, point, 0).r * 4080.0;
+  float height = heightAt(point);
   vWorld = vec3(vec2(point) * 256.0, height);
   vec3 d = vWorld - uEye;
   float z = dot(d,uForward);
@@ -705,6 +714,7 @@ void main() {
   vAffine = vUV * z;
   vCell = cell;
   vLower = gl_VertexID < 3 ? 0 : 1;
+  vCellDepth = uClassic ? (dosDepth(cell+ivec2(1,0))+dosDepth(cell+ivec2(0,1))) >> 2 : 0;
   gl_Position = vec4(dot(d,uRight)*uProjection.x, dot(d,uUp)*uProjection.y + z*uProjection.z,
       z*uProjection.w-30.0*(uProjection.w+1.0), z);
 }`;
@@ -712,7 +722,7 @@ void main() {
 const fragmentTerrain = `#version 300 es
 precision highp float;
 precision highp int;
-uniform sampler2D uAtlas, uMaterial, uPalette, uFog;
+uniform sampler2D uAtlas, uMaterial, uPalette, uFog, uHeight;
 uniform vec3 uEye;
 uniform float uDetail;
 uniform bool uClassic, uLighting;
@@ -722,35 +732,51 @@ in vec3 vWorld;
 in float vDepth;
 flat in ivec2 vCell;
 flat in int vLower;
+flat in int vCellDepth;
 out vec4 outColor;
 vec4 terrainTexture(int index, vec2 uv) {
   vec2 tile = vec2(index & 15, index >> 4) * 16.0;
   return texture(uAtlas,(tile + vec2(0.5) + clamp(uv,0.0,1.0)*15.0)/256.0);
 }
-vec4 terrainPalette(int index, int fog) {
-  int color = int(texelFetch(uFog, ivec2(index,fog),0).r*255.0+0.5);
-  return texelFetch(uPalette,ivec2(color,0),0);
+int fogIndex(int index, int row) {
+  return int(texelFetch(uFog, ivec2(index,clamp(row,0,16)),0).r*255.0+0.5);
+}
+vec4 terrainPalette(int index) {
+  return texelFetch(uPalette,ivec2(index,0),0);
+}
+float heightAt(ivec2 point) {
+  return round(texelFetch(uHeight, point, 0).r * 255.0) * 16.0;
+}
+vec3 terrainNormal() {
+  float nw = heightAt(vCell);
+  float ne = heightAt(vCell+ivec2(1,0));
+  float sw = heightAt(vCell+ivec2(0,1));
+  float se = heightAt(vCell+ivec2(1,1));
+  return normalize(vec3(-mix(ne-nw,se-sw,vUV.y),-mix(sw-nw,se-ne,vUV.x),256.0));
 }
 void main() {
   int index = int(texelFetch(uMaterial, vCell, 0).r*255.0+0.5);
-  if (vLower == 1 && (index & 15) > 0) index--;
   if (uClassic) {
-    outColor = vDepth < uDetail ? terrainTexture(index,vAffine/vDepth) :
-      terrainPalette(index,clamp(int(vDepth/512.0),0,16));
+    if (float(vCellDepth) < uDetail) {
+      outColor = terrainTexture(index,vAffine/vDepth);
+    } else {
+      // Only the flat-shaded second triangle receives the DOS palette offset.
+      int color = fogIndex(index,vCellDepth>>8);
+      if (vLower == 1 && (color & 15) > 0) color--;
+      outColor = terrainPalette(color);
+    }
     return;
   }
   vec3 light = vec3(1.0);
   if (uLighting) {
-    vec3 normal = normalize(cross(dFdx(vWorld),dFdy(vWorld)));
-    if (normal.z < 0.0) normal = -normal;
-    float sunlight = max(0.0,dot(normal,vec3(-0.49,-0.41,0.77)));
+    float sunlight = max(0.0,dot(terrainNormal(),vec3(-0.49,-0.41,0.77)));
     light = mix(vec3(0.74,0.81,0.91),vec3(1.15,1.09,0.99),sunlight);
   }
   float radius = length(vWorld.xy-uEye.xy);
   if (radius < uDetail-512.0) {
     outColor = terrainTexture(index,vUV);
   } else {
-    outColor = terrainPalette(index,clamp(int(vDepth/1536.0),0,16));
+    outColor = terrainPalette(fogIndex(index,int(vDepth/1536.0)));
     if (radius < uDetail) {
       outColor = mix(terrainTexture(index,vUV),outColor,smoothstep(uDetail-512.0,uDetail,radius));
     }
@@ -840,98 +866,187 @@ function makeProgram(gl, vertex, fragment, names) {
   return {program, uniforms:Object.fromEntries(names.map(name=>[name,gl.getUniformLocation(program,'u'+name)]))};
 }
 
-function setOrientation(camera, yaw, pitch, roll = 0) {
-  const x = Math.sin(yaw), y = -Math.cos(yaw);
-  const c = Math.cos(pitch), s = Math.sin(pitch);
-  const cr = Math.cos(roll), sr = Math.sin(roll);
-  camera.forward.set([x*c,y*c,s]);
-  camera.right.set([-y*cr-x*s*sr,x*cr-y*s*sr,c*sr]);
-  camera.up.set([y*sr-x*s*cr,-x*sr-y*s*cr,c*cr]);
-}
+const dosAngleStep=(current,target,shift)=>(current+(int16(target-current)>>shift))&65535;
+const dosProduct=(a,b)=>(a*b)>>15;
+const dosNegate=n=>-Math.max(-32767,n);
 
-const outsideDeadZone = (difference, slack) => Math.sign(difference)*Math.max(0,Math.abs(difference)-slack);
+// DOS 0x2989/0x27f1 build and transpose a signed Q15 view matrix.
+function setDosOrientation(camera,yaw,pitch,roll) {
+  const sr=sine(roll),cr=cosine(roll),sp=sine(pitch),cp=cosine(pitch);
+  const sy=-sine(yaw),cy=cosine(yaw);
+  const rollPitch=dosProduct(sr,sp);
+  const yawRoll=dosProduct(cr,sy);
+  const cosYawRoll=dosProduct(cr,cy);
+  const rightX=int16(cosYawRoll+dosNegate(dosProduct(rollPitch,sy)));
+  const rightY=dosNegate(int16(dosProduct(rollPitch,cy)+yawRoll));
+  const upX=int16(dosProduct(yawRoll,sp)+dosProduct(cy,sr));
+  const upY=int16(dosProduct(cosYawRoll,sp)+dosNegate(dosProduct(sy,sr)));
+  camera.right.set([rightX/32768,rightY/32768,dosNegate(dosProduct(sr,cp))/32768]);
+  camera.forward.set([-dosProduct(sy,cp)/32768,-dosProduct(cy,cp)/32768,sp/32768]);
+  camera.up.set([upX/32768,upY/32768,dosProduct(cr,cp)/32768]);
+}
 
 class Camera {
   constructor() {
-    this.eye = new Float32Array(3);
+    this.eye = new Float32Array([0x8080,0x9080,0x400]);
+    this.chaseEye = new Int32Array(this.eye);
     this.forward = new Float32Array(3);
     this.right = new Float32Array(3);
     this.up = new Float32Array(3);
-    this.target = new Float64Array(3);
+    this.yaw = this.pitch = this.roll = this.chasePitch = 0;
     this.initialized = false;
   }
 
-  update(sim, car, mode, distance, height, elapsed, alpha=1) {
-    const p=car.points,q=car.before,marker=car.model.camera*3;
-    const tx=((q[marker]>>>0)+((p[marker]-q[marker])|0)*alpha)/FP;
-    const ty=((q[marker+1]>>>0)+((p[marker+1]-q[marker+1])|0)*alpha)/FP;
-    const tz=(q[marker+2]+(p[marker+2]-q[marker+2])*alpha)/FP;
-    let yaw=Math.atan2(-car.axis[0],car.axis[1]);
-    let pitch=0, roll=0;
-    const blend = this.initialized ? 1-Math.pow(0.875,elapsed*60) : 1;
-    const terrain=sim.terrain;
-    const eye=this.eye;
-    if (mode===0 || mode===1) {
-      eye.set([tx,ty,tz]);
-      if (mode===0) {
-        pitch=Math.asin(clamp(-car.axis[2]/FP,-1,1));
-        roll=Math.asin(clamp(car.side[2]/FP,-1,1));
+  update(sim,car,mode,distance,height,previous=this) {
+    const p=car.points,k=car.model.camera*3;
+    let x=p[k]>>>16,y=p[k+1]>>>16,z=p[k+2]>>16;
+    const terrain=sim.terrain,eye=this.eye;
+    let yaw,pitch,roll=0;
+    if(mode===0||mode===1) {
+      eye.set([x,y,z]);
+      const ax=car.axis[0]>>8,ay=car.axis[1]>>8,az=car.axis[2]>>8;
+      yaw=angleOf(-ax,ay);
+      if(mode===0) {
+        const sx=car.side[0]>>8,sy=car.side[1]>>8,sz=car.side[2]>>8;
+        const rollDirection=int16(yaw-angleOf(sx,-sy))<0 ? -1 : 1;
+        pitch=-angleOf(az,componentLength(ax,ay));
+        roll=-angleOf(sz,rollDirection*componentLength(sx,sy));
       } else {
-        const sample=terrain.sample(tx+Math.sin(yaw)*1024,ty-Math.cos(yaw)*1024);
-        pitch=Math.atan2(sample-tz,1023);
-        const a=terrain.sample(tx+Math.sin(yaw+0.7854)*512,ty-Math.cos(yaw+0.7854)*512);
-        const b=terrain.sample(tx+Math.sin(yaw-0.7854)*512,ty-Math.cos(yaw-0.7854)*512);
-        roll=Math.atan2(a-b,511);
+        const sampleAhead=(angle,shift)=>terrain.sample(x+(sine(angle)>>shift),y+(-cosine(angle)>>shift));
+        pitch=dosAngleStep(previous.pitch,angleOf(sampleAhead(yaw,5)-z,1023),2);
+        const crossSlope=sampleAhead(yaw-8192,6)-sampleAhead(yaw+8192,6);
+        roll=dosAngleStep(previous.roll,angleOf(crossSlope,511),2);
       }
+    } else if(mode===2) {
+      eye[0]=this.chaseEye[0];
+      eye[1]=this.chaseEye[1];
+      eye[2]=terrain.sample(eye[0],eye[1])+height;
+      const dx=int16(x-eye[0]),dy=int16(eye[1]-y);
+      yaw=angleOf(dx,dy);
+      pitch=angleOf(z-eye[2],componentLength(dx,dy));
     } else {
-      let x=tx,y=ty,z=tz;
-      if (mode===4) {
+      const follow=mode===3 ? this.chaseEye : eye;
+      if(mode===4) {
+        follow.set(previous.eye);
         x=y=z=0;
-        for (const other of sim.cars) {
-          const k=other.model.camera*3;
-          x+=(other.points[k]>>>0)/FP;
-          y+=(other.points[k+1]>>>0)/FP;
-          z+=other.points[k+2]/FP;
+        for(const other of sim.cars) {
+          const marker=other.model.camera*3;
+          x+=other.points[marker]>>>16;
+          y+=other.points[marker+1]>>>16;
+          z+=other.points[marker+2]>>16;
         }
-        x/=sim.cars.length; y/=sim.cars.length; z/=sim.cars.length;
-        if (this.initialized) yaw=Math.atan2(x-eye[0],eye[1]-y);
+        x=Math.trunc(x/sim.cars.length);
+        y=Math.trunc(y/sim.cars.length);
+        z=Math.trunc(z/sim.cars.length);
       }
-      if (!this.initialized) {
-        this.target.set([x,y,z]);
-        eye[0]=clamp(x-Math.sin(yaw)*distance,128,65152);
-        eye[1]=clamp(y+Math.cos(yaw)*distance,128,65152);
-      } else {
-        const gain=1-Math.exp(-elapsed*9);
-        const horizontalSlack=3.5*(1-clamp(car.speed/3,0,1));
-        this.target[0]+=outsideDeadZone(x-this.target[0],horizontalSlack)*gain;
-        this.target[1]+=outsideDeadZone(y-this.target[1],horizontalSlack)*gain;
-        this.target[2]+=outsideDeadZone(z-this.target[2],4)*gain;
-        if(mode===3||mode===4) {
-          // DOS 0x893 derives this bearing from the previous eye and the car.
-          // Chassis heading is used only when initializing the view.
-          const dx=this.target[0]-eye[0],dy=this.target[1]-eye[1];
-          const span=Math.hypot(dx,dy);
-          if(span>1) {
-            const follow=outsideDeadZone(span-distance,2)/span*(1-Math.exp(-elapsed*7));
-            eye[0]=clamp(eye[0]+dx*follow,128,65152);
-            eye[1]=clamp(eye[1]+dy*follow,128,65152);
-          }
-        }
+      // DOS 0x893/0x948 use the previous eye for bearing and write X/Y immediately.
+      yaw=angleOf(x-follow[0],follow[1]-y);
+      follow[0]=(x-dosProduct(sine(yaw),distance))&65535;
+      follow[1]=(y+dosProduct(cosine(yaw),distance))&65535;
+      const floor=terrain.sample(follow[0],follow[1]);
+      follow[2]=Math.max(floor+40,follow[2]+((floor+height-follow[2])>>3));
+      pitch=dosAngleStep(mode===3?this.chasePitch:previous.pitch,angleOf(z-follow[2],distance),2);
+      if(mode===3) {
+        eye.set(follow);
+        this.chasePitch=pitch;
       }
-      const floor=terrain.sample(eye[0],eye[1]);
-      eye[2]=Math.max(floor+40,this.initialized ?
-        eye[2]+outsideDeadZone(floor+height-eye[2],2)*blend : floor+height);
-      const dx=this.target[0]-eye[0],dy=this.target[1]-eye[1];
-      yaw=Math.atan2(dx,-dy);
-      pitch=Math.atan2(this.target[2]-eye[2],Math.hypot(dx,dy));
     }
-    const angularBlend=this.initialized&&mode!==0 ? 1-Math.exp(-elapsed*(mode===3?12:16)) : 1;
-    const delta = Math.atan2(Math.sin(yaw-(this.yaw ?? yaw)),Math.cos(yaw-(this.yaw ?? yaw)));
-    this.yaw = (this.yaw ?? yaw)+delta*angularBlend;
-    this.pitch = (this.pitch ?? pitch)+(pitch-(this.pitch ?? pitch))*angularBlend;
-    this.roll = (this.roll ?? roll)+(roll-(this.roll ?? roll))*angularBlend;
-    setOrientation(this,this.yaw,this.pitch,this.roll);
+    this.yaw=yaw&65535;
+    this.pitch=pitch&65535;
+    this.roll=roll&65535;
+    setDosOrientation(this,this.yaw,this.pitch,this.roll);
     this.initialized=true;
+  }
+}
+
+function clipMapEdge(polygon,axis,bound,sign) {
+  const clipped=[];
+  if(!polygon.length) return clipped;
+  const other=1-axis;
+  let a=polygon[polygon.length-1];
+  for(const b of polygon) {
+    const u=a[axis]-bound,v=b[axis]-bound;
+    const insideA=u*sign>=0,insideB=v*sign>=0;
+    if(insideA!==insideB) {
+      const point=[];
+      point[axis]=bound;
+      point[other]=Math.trunc((v*a[other]-u*b[other])/(v-u));
+      clipped.push(point);
+    }
+    if(insideB) clipped.push(b);
+    a=b;
+  }
+  return clipped;
+}
+
+// DOS 0x3fd0/0x41b2 define the visible map as a six-point polygon in tile
+// coordinates. Scan across its dominant axis using the DOS integer edge step.
+class DosTerrainView {
+  constructor() {
+    this.first=new Int16Array(256);
+    this.last=new Int16Array(256);
+  }
+
+  update(camera) {
+    const x=camera.eye[0]>>>8,y=camera.eye[1]>>>8;
+    const s=sine(camera.yaw)>>7,c=cosine(camera.yaw)>>7;
+    const nearS=s>>6,nearC=c>>6;
+    const octant=camera.yaw>>13;
+    this.acrossX=(octant&3)===1||(octant&3)===2;
+    this.direction=(this.acrossX?s:-c)<0?-1:1;
+    this.eyeX=x;
+    this.eyeY=y;
+    let polygon=[
+      [x-nearC,y-nearS],[x-nearS,y+nearC],[x+nearC,y+(this.acrossX?nearS:nearC)],
+      [x+((c*20+s*25)>>8),y+((s*20-c*25)>>8)],
+      [x+((s*33)>>8),y-((c*33)>>8)],
+      [x+((s*25-c*20)>>8),y+((-s*20-c*25)>>8)],
+    ];
+    const major=this.acrossX?0:1,minor=1-major;
+    for(const axis of [minor,major]) {
+      polygon=clipMapEdge(polygon,axis,0,1);
+      polygon=clipMapEdge(polygon,axis,255,-1);
+    }
+    this.first.fill(255);
+    this.last.fill(0);
+    this.start=255;
+    this.end=0;
+    for(let i=0;i<polygon.length;i++) {
+      let a=polygon[i],b=polygon[(i+1)%polygon.length];
+      if(a[major]>b[major]) [a,b]=[b,a];
+      const start=a[major],end=b[major];
+      this.start=Math.min(this.start,start);
+      this.end=Math.max(this.end,end);
+      const span=b[major]-a[major],delta=b[minor]-a[minor];
+      if(!span) {
+        this.first[start]=Math.min(this.first[start],a[minor],b[minor]);
+        this.last[start]=Math.max(this.last[start],a[minor],b[minor]);
+        continue;
+      }
+      for(let row=start;row<=end;row++) {
+        const edge=a[minor]+Math.sign(delta)*Math.ceil(Math.abs(delta)*(row-a[major])/span);
+        this.first[row]=Math.min(this.first[row],edge);
+        this.last[row]=Math.max(this.last[row],edge);
+      }
+    }
+  }
+
+  containsCar(car) {
+    // DOS 0x22f0–0x2417 chooses the sort tile from the nodes, independently
+    // along the forward map axis and the perpendicular map axis.
+    let x=0,y=0,bestX=127,bestY=127;
+    const p=car.points;
+    for(let k=0;k<p.length;k+=3) {
+      const tx=p[k]>>>24,ty=p[k+1]>>>24;
+      const dx=(tx-this.eyeX)<<24>>24,dy=(ty-this.eyeY)<<24>>24;
+      const a=this.acrossX?this.direction*dx:Math.abs(dx);
+      const b=this.acrossX?Math.abs(dy):this.direction*dy;
+      if(a<bestX) {x=tx;bestX=a;}
+      if(b<bestY) {y=ty;bestY=b;}
+    }
+    const row=this.acrossX?x:y,column=this.acrossX?y:x;
+    return row>=this.start&&row<this.end&&
+      column>=Math.max(this.first[row],this.first[row+1])&&column<Math.min(this.last[row],this.last[row+1]);
   }
 }
 
@@ -950,6 +1065,7 @@ class Renderer {
     this.particleAtlas=this.indexTexture(12,images.particleAtlas.height,images.particleAtlas.bytes);
     this.smoke=this.indexTexture(256,images.smoke.height,images.smoke.bytes);
     this.reversePalette=this.makeReversePalette(images.palettePixels);
+    this.classicSky=Array.from(images.palettePixels.subarray(255*4,255*4+3),value=>value/255);
     this.frame=gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D,this.frame);
     this.textureSettings();
@@ -971,10 +1087,11 @@ class Renderer {
       gl.enableVertexAttribArray(location);
       gl.vertexAttribPointer(location,size,gl.FLOAT,false,24,offset);
     }
-    gl.clearColor(93/255,190/255,255/255,1);
     gl.depthFunc(gl.LEQUAL);
     gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
     this.camera=[new Camera(),new Camera()];
+    this.previousCamera=undefined;
+    this.classicTerrain=new DosTerrainView();
     this.oldTerrain=null;
     this.filter='';
     this.setSamplers();
@@ -1094,7 +1211,7 @@ class Renderer {
     gl.useProgram(program);
     this.applyCamera(u,camera,w,h,split,far);
     const classic=settings.mode==='classic';
-    const detail=classic?(settings.detail?3072:0):(settings.enhancedDetail?settings.textureDistance*256:0);
+    const detail=classic?(settings.detail?0x600:0):(settings.enhancedDetail?settings.textureDistance*256:0);
     gl.uniform1f(u.Detail,detail);
     gl.uniform1i(u.Classic,classic);
     gl.uniform1i(u.Lighting,!classic&&settings.lighting);
@@ -1117,10 +1234,18 @@ class Renderer {
       this.drawVisibleTerrain(u,camera,w,h,split,far);
       return;
     }
-    const x=camera.eye[0]/256, y=camera.eye[1]/256, r=Math.ceil(far/256)+1;
-    const x0=clamp(Math.floor(x)-r,0,254), y0=clamp(Math.floor(y)-r,0,254);
-    const x1=clamp(Math.ceil(x)+r,1,255), y1=clamp(Math.ceil(y)+r,1,255);
-    this.drawTerrainStrip(u,x0,y0,x1,y1);
+    const view=this.classicTerrain;
+    view.update(camera);
+    gl.frontFace(gl.CW);
+    gl.enable(gl.CULL_FACE);
+    for(let row=view.start;row<view.end;row++) {
+      const first=Math.max(view.first[row],view.first[row+1]);
+      const last=Math.min(view.last[row],view.last[row+1]);
+      if(first>=last) continue;
+      if(view.acrossX) this.drawTerrainStrip(u,row,first,row+1,last);
+      else this.drawTerrainStrip(u,first,row,last,row+1);
+    }
+    gl.disable(gl.CULL_FACE);
   }
 
   drawTerrainStrip(u,x0,y0,x1,y1) {
@@ -1264,9 +1389,7 @@ class Renderer {
     this.bind(7,this.frame);
     this.count=0;
     for (const car of sim.cars) {
-      const k=car.model.camera*3;
-      const x=(car.points[k]>>>0)/FP,y=(car.points[k+1]>>>0)/FP;
-      if (classic&&(Math.abs(x-camera.eye[0])>far+250||Math.abs(y-camera.eye[1])>far+250)) continue;
+      if(classic&&!this.classicTerrain.containsCar(car)) continue;
       this.positionNodes(car,sim.terrain,alpha);
       this.bind(2,this.textures[car.model.atlas]);
       gl.enable(gl.BLEND);
@@ -1326,7 +1449,7 @@ class Renderer {
     gl.depthMask(true);
   }
 
-  render(sim,settings,alpha,elapsed) {
+  render(sim,settings,alpha,advanceCamera) {
     const {gl,canvas}=this;
     const classic=settings.mode==='classic';
     const filter=settings.filter==='linear'&&!classic ? gl.LINEAR : gl.NEAREST;
@@ -1341,14 +1464,24 @@ class Renderer {
     gl.enable(gl.SCISSOR_TEST);
     const split=settings.split;
     const w=canvas.width, h=canvas.height;
-    const far=(classic?settings.classicDrawDistance:settings.enhancedDrawDistance)*256;
+    // The DOS map footprint limits Classic visibility. The projection far
+    // plane only needs to cover that footprint at any terrain height.
+    const far=classic?0x4000:settings.enhancedDrawDistance*256;
+    if(classic) {
+      alpha=1;
+      gl.clearColor(...this.classicSky,1);
+    } else gl.clearColor(93/255,190/255,255/255,1);
     for(let i=0;i<(split?2:1);i++) {
       const bottom=Math.floor(h/2);
       const y=split&&i===0?bottom:0;
       const height=split ? i===0 ? h-bottom : bottom : h;
       if (!height) continue;
       const camera=this.camera[i], selection=i?settings.second:settings.car;
-      camera.update(sim,sim.cars[selection],i?settings.secondCamera:settings.camera,settings.distance,settings.height,elapsed,alpha);
+      if(advanceCamera||!camera.initialized) {
+        camera.update(sim,sim.cars[selection],i?settings.secondCamera:settings.camera,settings.distance,settings.height,
+          this.previousCamera);
+        this.previousCamera=camera;
+      }
       gl.viewport(0,y,w,height);
       gl.scissor(0,y,w,height);
       gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -1540,7 +1673,7 @@ const carsOptions = GAME_DATA.cars.map((_,i)=>[i,`Car ${i+1}`]);
 const mapOptions = [['map','MAP · Original'],['maphill','MAPHILL · Archive'],['_backup_','BACKUP · Archive']];
 const config = {
   mode:'enhanced', aspect:'0', quality:1, dpr:2, filter:'nearest', fpsLimit:0, fps:false,
-  classicDrawDistance:48, enhancedDrawDistance:144, textureDistance:36, enhancedDetail:true, lighting:true,
+  enhancedDrawDistance:144, textureDistance:36, enhancedDetail:true, lighting:true,
   touch:'auto', split:false, car:0, second:1, camera:3, secondCamera:3,
   map:'map', detail:true, distance:1024, height:256, audio:true,
 };
@@ -1590,7 +1723,6 @@ try {
   if(saved.displaySettingsVersion!==DISPLAY_SETTINGS_VERSION) {
     // The old release saved Classic even when the player had not chosen it.
     settings.mode=config.mode;
-    if(Number.isFinite(saved.settings?.drawDistance)) settings.classicDrawDistance=saved.settings.drawDistance;
   }
   for(const [key,field] of rangeFields) {
     const n=saved.tuning?.[key];
@@ -1611,7 +1743,6 @@ settings.distance=clamp(settings.distance,256,4136);
 settings.height=clamp(settings.height,30,1020);
 settings.quality=clamp(settings.quality,0.35,1);
 settings.dpr=clamp(settings.dpr,1,3);
-settings.classicDrawDistance=clamp(settings.classicDrawDistance,16,96);
 settings.enhancedDrawDistance=clamp(settings.enhancedDrawDistance,24,192);
 settings.textureDistance=clamp(settings.textureDistance,4,72);
 settings.fpsLimit=clamp(settings.fpsLimit,0,144);
@@ -1698,7 +1829,10 @@ function setSetting(key,value) {
     resetCamera();
   }
   if(key==='touch') input.clear();
-  if(['car','camera','second','secondCamera','split'].includes(key)) resetCamera();
+  if(renderer) {
+    if(key==='car'||key==='camera') renderer.camera[0].initialized=false;
+    if(key==='second'||key==='secondCamera') renderer.camera[1].initialized=false;
+  }
   if(key==='audio') {
     if(value) startSound();
     else engine?.impact.stop();
@@ -1709,7 +1843,10 @@ function setSetting(key,value) {
 }
 
 function resetCamera() {
-  if(renderer) renderer.camera=[new Camera(),new Camera()];
+  if(renderer) {
+    renderer.camera=[new Camera(),new Camera()];
+    renderer.previousCamera=undefined;
+  }
 }
 
 function togglePause() {
@@ -1882,7 +2019,6 @@ function setupPanel() {
   addNumber('video-settings','textureDistance','Texture distance · tiles',4,72,1,'enhanced');
   addRow('video-settings','lighting','Terrain lighting',null,'enhanced');
   addRow('video-settings','enhancedDetail','Terrain textures',null,'enhanced');
-  addNumber('video-settings','classicDrawDistance','Draw distance · tiles',16,96,1,'classic');
   addRow('video-settings','detail','Terrain textures',null,'classic');
   addRow('video-settings','fpsLimit','Frame rate limit',[[0,'Display refresh rate'],[30,'30 FPS'],[45,'45 FPS'],[60,'60 FPS'],[90,'90 FPS'],[120,'120 FPS'],[144,'144 FPS']]);
   addRow('video-settings','fps','Show FPS');
@@ -2056,7 +2192,6 @@ function animation(now) {
   }
   if(resizePending) {renderer.resize($('stage'),settings);resizePending=false;}
   if(settings.fpsLimit && previousDraw && now-previousDraw<1000/settings.fpsLimit-0.8)return;
-  const frameTime=previousDraw?Math.min(0.1,(now-previousDraw)/1000):1/60;
   previousDraw=now;
   if(!paused) {
     const dist=(Number(input.keys.has('NumpadDivide'))-Number(input.keys.has('NumpadMultiply')))*40;
@@ -2064,7 +2199,7 @@ function animation(now) {
     if(dist) setSetting('distance',clamp(settings.distance+dist,256,4136));
     if(height) setSetting('height',clamp(settings.height+height,30,1020));
   }
-  renderer.render(sim,settings,paused?1:accumulator/STEP,frameTime);
+  renderer.render(sim,settings,paused?1:accumulator/STEP,!paused&&!document.hidden);
   updateSound();
   fpsFrames++;
   if(!fpsTime) fpsTime=now;
