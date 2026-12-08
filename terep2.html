@@ -1,4 +1,27 @@
 <!doctype html>
+<!--
+    DEFORMERS
+    ATOMIC VEHICLE SIMULATION SYSTEM
+    Original game (C) Nagymathe Denes 1996-1997
+    WORK-IN-PROGRESS DEMO VERSION
+
+    Original creator: Nagymáthé Dénes.
+
+    Unofficial web port created through vibe coding,
+    as a tribute to the original game and its creator.
+
+    All credit, merit and recognition belong to
+    Nagymáthé Dénes.
+
+    No personal credit or compensation is claimed
+    by the web port creator.
+
+    No additional restrictions are imposed on the
+    web port creator's own contributions.
+
+    No rights or permissions are granted on behalf
+    of the original author.
+-->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -43,6 +66,38 @@ input[type=checkbox],input[type=range]{accent-color:var(--accent)}
 .param button{padding:2px}
 #defaults,#reset-keys{margin-top:8px}
 .setting-note{color:var(--muted);font-size:11px;margin:7px 0}
+.about-content {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.about-title {
+  display: block;
+  color: var(--accent);
+  font-size: 18px;
+  letter-spacing: 2px;
+  text-align: center;
+}
+
+.about-subtitle {
+  font-size: 10px;
+  letter-spacing: 1px;
+  text-align: center;
+}
+
+.about-content p {
+  margin: 10px 0;
+}
+
+.game-copyright {
+  border-top: 1px solid #3c4639;
+  padding-top: 10px;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  text-align: center;
+}
 #veil{position:absolute;z-index:1;pointer-events:none;display:grid;place-items:center;inset:0}
 #veil span{font-size:14px;background:#141a13eb;border:1px solid #6c7d60;padding:8px 14px;border-radius:6px;max-width:calc(100vw - 40px);text-align:center}
 #touch{--pad-gap:clamp(4px,1vw,10px);--pad-size:min(clamp(72px,18vmin,123px),calc((100vw - var(--left) - var(--right) - 2 * var(--pad-gap) - 10px)/4));position:absolute;z-index:1;left:var(--left);right:var(--right);bottom:calc(var(--bottom) + 24px);display:flex;justify-content:space-between;align-items:flex-end;pointer-events:none}
@@ -84,6 +139,39 @@ input[type=checkbox],input[type=range]{accent-color:var(--accent)}
     <details><summary>Graphics</summary><div id="video-settings"></div></details>
     <details><summary>Physics</summary><div id="tuning"></div></details>
     <details><summary>Controls</summary><div id="controls"></div></details>
+
+    <details id="about">
+      <summary>About &amp; Credits</summary>
+      <div class="about-content">
+
+        <strong class="about-title">DEFORMERS</strong>
+        <div class="about-subtitle">
+          ATOMIC VEHICLE SIMULATION SYSTEM
+        </div>
+
+        <p>Original game by Nagymáthé Dénes.</p>
+
+        <p>All rights to the original game, all credit,
+        merit and recognition belong to its original creator.</p>
+
+        <p>This unofficial web port was created using
+        AI-assisted development (vibe coding) as a tribute
+        to the original game and its creator.</p>
+
+        <p>The web port creator claims no personal credit,
+        recognition or compensation and imposes no additional
+        restrictions on their own contributions.</p>
+
+        <p>No rights or permissions are granted on behalf
+        of the original author.</p>
+
+      </div>
+    </details>
+
+    <footer class="game-copyright">
+      Original game &copy; 1996–1997 Nagymáthé Dénes
+    </footer>
+
   </aside>
 </main>
 <script>

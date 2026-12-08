@@ -26,22 +26,44 @@ Indítsd el a játékot a fenti gombbal, vagy töltsd le a repót, csomagold ki,
 
 ### Irányítás
 
+Az alábbiak az alapértelmezett billentyűk. A Num jelölés a numerikus billentyűzetet jelenti.
+
 | Billentyű | Funkció |
 | --- | --- |
-| WASD vagy nyilak | Irányítás |
-| Szóköz | Fék |
-| 1–5 | Kameranézetek |
-| E | Autóváltás |
-| R | Autó talpra állítása |
-| B | Osztott képernyő |
-| C | Váltás a Classic és az Enhanced mód között |
-| X | Tereptextúrák kapcsolása |
-| [ vagy ] | Gravitáció módosítása |
-| P vagy Esc | Szünet |
-| Shift + M | Némítás |
-| N | Teljes képernyő |
-| U | Súgó |
-| Shift + Backspace | Újrakezdés |
+| ↑ / Num 8 | Gáz |
+| ↓ / Num 2 | Hátramenet |
+| ← / Num 4 | Kormányzás balra |
+| → / Num 6 | Kormányzás jobbra |
+| Szóköz / Num 5 | Fék |
+| 2 | Emelőimpulzus |
+| F1–F5 | Kameranézetek |
+| Tab | Következő követett autó |
+| Q | Következő autó a második nézetben |
+| Home / 4 | Követett autó visszaállítása |
+| 5 | Második autó visszaállítása |
+| F9 | Osztott képernyő kapcsolása |
+| F10 | Tereptextúrák kapcsolása |
+| N | Váltás a Classic és az Enhanced mód között |
+| [ / ] | Gravitáció növelése / csökkentése |
+| `Num /` / `Num *` | Kameratávolság növelése / csökkentése |
+| Num + / Num - | Kameramagasság növelése / csökkentése |
+| P / Esc | Szünet / folytatás (nyitott menünél az Esc bezárja a menüt) |
+| R | Játék újrakezdése |
+
+A **Settings → Controls** menüben az alapvető billentyűk átállíthatók, a **Reset key bindings** gombbal visszaállíthatók. A teljes képernyő és a hang a **Game and camera** menüben kapcsolható (Fullscreen, AdLib audio).
+
+#### Közvetlen járművezérlés
+
+A következő fix billentyűk a megadott autót vezérlik, függetlenül a követett autótól.
+
+| Autó | Gáz | Hátramenet | Balra | Jobbra | Fék | Emelőimpulzus |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2 | W | Z | A | D | S | 3 |
+| 3 | I | M | J | L | K | — |
+| 4 | T | V | F | H | G | — |
+| 5 | Num 7 | Num 9 | Num 1 | Num 3 | Num . | — |
+
+Érintőképernyőn a követett autó a képernyőn megjelenő kormányzás, Throttle, Brake, Reverse és Lift gombokkal vezérelhető.
 
 ### Modding
 
@@ -67,22 +89,44 @@ Use the play button above, or download the repository, extract it, and open the 
 
 ### Controls
 
+The following are the default key bindings. Num denotes the numeric keypad.
+
 | Key | Action |
 | --- | --- |
-| WASD or arrow keys | Vehicle controls |
-| Space | Brake |
-| 1–5 | Camera views |
-| E | Switch vehicle |
-| R | Flip vehicle upright |
-| B | Split screen |
-| C | Switch between Classic and Enhanced |
-| X | Toggle terrain textures |
-| [ or ] | Adjust gravity |
-| P or Esc | Pause |
-| Shift + M | Mute |
-| N | Fullscreen |
-| U | Help |
-| Shift + Backspace | Restart |
+| ↑ / Num 8 | Throttle |
+| ↓ / Num 2 | Reverse |
+| ← / Num 4 | Steer left |
+| → / Num 6 | Steer right |
+| Space / Num 5 | Brake |
+| 2 | Lift impulse |
+| F1–F5 | Camera views |
+| Tab | Next followed car |
+| Q | Next car in the second view |
+| Home / 4 | Reset followed car |
+| 5 | Reset second car |
+| F9 | Toggle split screen |
+| F10 | Toggle terrain textures |
+| N | Switch between Classic and Enhanced |
+| [ / ] | Increase / decrease gravity |
+| `Num /` / `Num *` | Increase / decrease camera distance |
+| Num + / Num - | Increase / decrease camera height |
+| P / Esc | Pause / resume (Esc closes the settings panel when open) |
+| R | Restart game |
+
+Primary key bindings can be customized under **Settings → Controls** and restored using **Reset key bindings**. Fullscreen and sound are controlled under **Game and camera** (Fullscreen, AdLib audio).
+
+#### Direct vehicle controls
+
+These fixed keys control the specified car regardless of which car is followed.
+
+| Car | Throttle | Reverse | Left | Right | Brake | Lift impulse |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2 | W | Z | A | D | S | 3 |
+| 3 | I | M | J | L | K | — |
+| 4 | T | V | F | H | G | — |
+| 5 | Num 7 | Num 9 | Num 1 | Num 3 | Num . | — |
+
+On touchscreens, the followed car can be controlled using the on-screen steering, Throttle, Brake, Reverse, and Lift buttons.
 
 ### Modding
 
